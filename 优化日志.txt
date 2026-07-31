@@ -1,0 +1,165 @@
+================================================================
+  家教助手 App - 开发与优化日志
+  项目路径：大三下/备课APP
+  维护说明：按日期分块，每天一个板块，当天所有工作归在该日期下
+================================================================
+
+
+
+████████████████████████████████████████████████████████████████
+  2026-07-28
+████████████████████████████████████████████████████████████████
+
+〓 一、项目立项 & 需求确认
+
+  【背景】
+    Flora 日常家教工作中每天重复三件事：找习题（约1小时）、写备课话术
+    发家长、课后手动整理反馈。目标是用 Web App 压缩到5分钟内完成。
+
+  【产品决策】
+    · 纯前端方案（React + Vite），无服务器，数据存浏览器 localStorage
+    · AI 调用：DeepSeek API（浏览器直连 MVP 方案，个人自用）
+    · OCR：Tesseract.js 本地识别，永久免费无次数限制
+    · 不用 AI 出题，题目由自己导入或用内置种子库
+    · 最大宽度 480px，模拟手机视图，方便以后打包 APK
+
+
+〓 二、MVP 初版搭建
+
+  【技术栈】
+    React 18 + Vite 5，纯 JavaScript（无 TypeScript）
+    依赖：mammoth（解析 .docx）、tesseract.js（本地 OCR）
+    样式：纯 CSS，主色 #4a6cf7，480px 手机视图，底部 TabBar
+
+  【新建文件】
+    src/main.jsx                  — React 入口
+    src/App.jsx                   — Tab 切换主路由
+    src/App.css                   — 全量样式
+    src/components/SearchTab.jsx  — 搜题 Tab
+    src/components/WordUpload.jsx — 备课 Tab
+    src/components/FeedbackTab.jsx — 反馈 Tab
+    src/utils/storage.js          — localStorage 封装 + 种子库
+    src/utils/deepseek.js         — DeepSeek API 调用封装
+    src/utils/keywords.js         — OCR 关键词提取 + filterQuestions
+
+  【三个 Tab 功能】
+    搜题：关键词实时过滤题库 + 拍照 OCR + 增删题目
+    备课：上传 .docx → mammoth 解析 → AI 返回 {备课重点, 家长话术}
+    反馈：姓名 + 完成度/专注度滑块 + 备注 → AI 生成约100字课后反馈
+
+  【安全提醒】
+    API Key 放 .env，VITE_ 前缀会暴露在打包产物中，
+    已在 .env.example、README、代码注释三处说明仅供本地自用
+
+
+
+████████████████████████████████████████████████████████████████
+  2026-07-31
+████████████████████████████████████████████████████████████████
+
+〓 一、题库扩充（5道 → 60道）
+
+  原因：种子库仅5道太少、科目单一，搜物理题完全搜不到。
+  改动：storage.js 种子库扩到60道；keywords.js 补物理和小学关键词。
+  结构：初中数学、初中物理、小学数学各20道。
+  存储键 my_questions → my_questions_v2，强制重新加载新题库。
+
+
+〓 二、Word 题目批量导入功能
+
+  需求：Flora 有历年真题"解析版"Word 文档，希望一键导入题库。
+
+  新建/改动：
+    parseQuestions.js  — 新建，规则状态机解析器
+    deepseek.js        — 新增 classifyQuestions()（AI 批量章节分类）
+    WordImport.jsx     — 新建，导入 UI
+    SearchTab.jsx      — 加"📥 Word 批量导入"入口
+
+  解析器要点（针对中文解析版格式）：
+    · 题号用全角句点 ．（U+FF0E），非半角
+    · 答案标记【答案】、解析标记【详解】【解析】等，无冒号也支持
+    · 子问题（1）（2）不当新题；小数 0.2/1.2 不误识别为题号
+  AI 分类：无章节的题批量发 DeepSeek，每批25道，失败兜底"待分类"。
+
+
+〓 三、题目图片支持（IndexedDB 存储）
+
+  需求：物理题依赖受力图/电路图/图像，纯文字没价值；
+        但图片 Base64 体积大（一份试卷4+MB），localStorage 装不下。
+  方案：图片存 IndexedDB（容量50MB+），文本用 [[IMG:key]] 占位符引用。
+
+  新建/改动：
+    imageStore.js     — 新建，IndexedDB 图片读写
+    QuestionText.jsx  — 新建，把 [[IMG:key]] 渲染成实际图片
+    WordImport.jsx    — 改用 convertToHtml 抽图 → 存 IndexedDB
+  验证：声音文档16图关联14张，机械运动25图关联24张。
+
+
+〓 四、课后反馈风格学习功能
+
+  需求：AI 生成的反馈有"AI 腔"，希望学习 Flora 自己的写法。
+  方案：粘贴自己写过的范例存 localStorage，生成时注入 Prompt 模仿语气。
+
+  新建/改动：
+    storage.js        — 新增 loadSamples/addSample/deleteSample
+    deepseek.js       — 新增 buildStyleHint()，范例总长1500字截断
+    StyleSamples.jsx  — 新建，可复用范例管理组件
+    FeedbackTab.jsx / WordUpload.jsx — 分别接入反馈范例 / 备课话术范例
+  存储键：feedback_samples（反馈）/ speech_samples（备课话术）。
+
+
+〓 五、拍照搜题优化（AI 分析 + 匹配度排序 + 同类题优先）
+
+  原有问题：OCR 直接关键词匹配精度差、结果无排序、无题型识别。
+
+  改动：
+    deepseek.js  — 新增 analyzeSearchImage()，AI 解读 OCR 返回章节+知识点
+    keywords.js  — 新增 detectQuestionType()；重写 rankQuestions() 打分排序
+    SearchTab.jsx — 拍照流程改为 OCR→AI分析→rankQuestions
+
+  题型识别：选择/填空/判断/实验探究/计算/应用/解答题。
+  打分规则：章节全中+10、部分中+5、关键词整词+3、bigram模糊最多+4、
+            题型相同+7（同类优先但相关度仍主导）。
+  UI：每条结果显示 章节/题型/匹配度(高中低) 三个标签。
+
+
+〓 六、修复：Word 导入表格数据乱入
+
+  问题：实验探究题的数据表格单元格（AC段、80、5.0…）被当成单独题目。
+  根因：mammoth 把表格每个单元格输出为独立一行。
+
+  修复（parseQuestions.js）：
+    1. 新增 collapseTableNoise()：连续短行折叠成空行
+    2. 扩展 RE_EXPLAIN：识别【实验分析】【注意】
+    3. 扩展 RE_SECTION：识别【实验过程】【数据记录】【结论】等结构块
+    4. 末尾过滤：题干有效字符<5的伪题丢弃
+  验证：声音20题、机械运动25题（原误识别38题），0幻影题、0无答案题。
+
+
+〓 七、Word 导入支持多文件上传
+
+  改动：WordImport.jsx 重构。
+    · 文件选择器加 multiple，可同时选多份 .docx
+    · 每份独立处理、顺序执行，某份失败跳过不影响其他
+    · 全部解析完合并统一 AI 分类，减少 API 调用
+    · 每文件独立 importId 防图片 key 冲突
+    · 进度提示"正在读取 [1/3] 文件名…"
+
+
+〓 八、Word 导入重复题目去重
+
+  需求：多份试卷可能有相同题目，导入后题库重复。
+  方案：题目指纹 = 去标点空白后前40有效字符，用 Set 快速查重。
+
+  改动：
+    storage.js     — 新增 questionFingerprint() / buildFingerprintSet()
+    WordImport.jsx — 确认前两重去重（对比现有题库 + 批次内部互查）
+  容错：指纹只取前40字符，轻微格式差异仍识别为同一题。
+  UI：预览提示"识别到N道，已跳过X道重复题"。
+
+
+
+================================================================
+  以下空白区域供后续优化追加（新的一天从新板块开始）
+================================================================
+
