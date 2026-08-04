@@ -1,17 +1,23 @@
 // DeepSeek API 调用封装（独立模块，便于后续切换为后端代理）
 //
-// 【安全提醒】按 MVP 方案，这里在浏览器里直连 DeepSeek。
-// 打包后 VITE_DEEPSEEK_KEY 会出现在前端 JS 中，仅适合本地/个人自用，勿公开部署。
+// 【安全说明】支持两种 Key 来源：
+// ① 用户运行时在「🔑 设置」中填入并存浏览器 localStorage（公网部署推荐，不进打包产物）；
+// ② 打包期 .env 的 VITE_DEEPSEEK_KEY（本地开发用）。
+// 这样部署到 GitHub Pages 等公网后，Key 不会泄露到网站代码里。
 
 const API_URL = 'https://api.deepseek.com/chat/completions'
 const MODEL = 'deepseek-chat'
 
 // 统一的底层调用：发消息、处理各类错误、返回纯文本内容
 async function callChat(messages, { temperature = 0.7 } = {}) {
-  const key = import.meta.env.VITE_DEEPSEEK_KEY
+  // 优先读用户运行时输入的 Key（存浏览器 localStorage，公网部署不会泄露）；
+  // 回退到打包期 .env 的 VITE_DEEPSEEK_KEY（本地开发用）。
+  const key =
+    (typeof localStorage !== 'undefined' && localStorage.getItem('deepseek_key')) ||
+    import.meta.env.VITE_DEEPSEEK_KEY
 
   if (!key || key.includes('在这里填入')) {
-    throw new Error('未配置 API Key。请在项目根目录新建 .env 文件，填入 VITE_DEEPSEEK_KEY=你的Key，然后重启 npm run dev。')
+    throw new Error('未配置 API Key。请点击右上角「🔑 设置」，填入你的 DeepSeek API Key 后保存即可使用 AI 功能。')
   }
 
   let resp
@@ -30,7 +36,7 @@ async function callChat(messages, { temperature = 0.7 } = {}) {
   }
 
   if (!resp.ok) {
-    if (resp.status === 401) throw new Error('API Key 无效或已过期，请检查 .env 中的 VITE_DEEPSEEK_KEY。')
+    if (resp.status === 401) throw new Error('API Key 无效或已过期，请检查「🔑 设置」中填入的 Key。')
     if (resp.status === 402) throw new Error('DeepSeek 账户余额不足，请前往平台充值。')
     if (resp.status === 429) throw new Error('请求过于频繁，请稍后再试。')
     throw new Error(`接口返回错误（HTTP ${resp.status}）。`)

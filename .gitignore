@@ -21,3 +21,6 @@ npm-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# WorkBuddy 工具私有数据（含项目记忆，请勿提交）
+.workbuddy/

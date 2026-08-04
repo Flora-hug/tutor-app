@@ -24,7 +24,12 @@
     · 最大宽度 480px，模拟手机视图，方便以后打包 APK
 
 
-〓 二、MVP 初版搭建
+
+████████████████████████████████████████████████████████████████
+  2026-07-29
+████████████████████████████████████████████████████████████████
+
+〓 一、MVP 初版搭建（09:05 - 09:56）
 
   【技术栈】
     React 18 + Vite 5，纯 JavaScript（无 TypeScript）
@@ -52,10 +57,90 @@
     已在 .env.example、README、代码注释三处说明仅供本地自用
 
 
+〓 二、课后反馈风格学习功能（10:38）
+
+  【需求】
+    AI 生成的反馈有"AI 腔"，希望学习 Flora 自己的写法。
+  【方案】
+    粘贴自己写过的范例存 localStorage，生成时注入 Prompt 模仿语气。
+
+  【新建/改动】
+    src/components/StyleSamples.jsx — 新建，可复用范例管理折叠组件
+    src/utils/storage.js            — 新增 loadSamples/addSample/deleteSample
+    src/utils/deepseek.js           — 新增 buildStyleHint()，范例总长1500字截断
+    src/components/FeedbackTab.jsx  — 接入反馈范例
+    src/components/WordUpload.jsx   — 接入备课话术范例
+
+  【存储键】
+    feedback_samples（反馈）/ speech_samples（备课话术）各自独立
+
+
+〓 三、Word 题目批量导入功能（13:17 - 15:22）
+
+  【需求】
+    Flora 有历年真题"解析版"Word 文档，希望一键导入题库。
+
+  【新建/改动】
+    src/utils/parseQuestions.js   — 新建，规则状态机解析器
+    src/utils/deepseek.js         — 新增 classifyQuestions()（AI 批量章节分类）
+    src/components/WordImport.jsx — 新建，导入 UI
+    src/components/SearchTab.jsx  — 加"📥 Word 批量导入"入口
+
+  【解析器要点（针对中文解析版格式）】
+    · 题号用全角句点 ．（U+FF0E），非半角
+    · 答案标记【答案】、解析标记【详解】【解析】等，无冒号也支持
+    · 子问题（1）（2）不当新题；小数 0.2/1.2 不误识别为题号
+  【AI 分类】
+    无章节的题批量发 DeepSeek，每批25道，失败兜底"待分类"。
+
+
+〓 四、题目图片支持（IndexedDB 存储）（14:58 - 15:06）
+
+  【需求】
+    物理题依赖受力图/电路图/图像，纯文字没价值；
+    但图片 Base64 体积大（一份试卷4+MB），localStorage 装不下。
+  【方案】
+    图片存 IndexedDB（容量50MB+），文本用 [[IMG:key]] 占位符引用。
+
+  【新建/改动】
+    src/utils/imageStore.js       — 新建，IndexedDB 图片读写
+    src/components/QuestionText.jsx — 新建，把 [[IMG:key]] 渲染成实际图片
+    src/components/WordImport.jsx — 改用 convertToHtml 抽图 → 存 IndexedDB
+
+  【验证】
+    声音文档16图关联14张，机械运动25图关联24张。
+
+
+〓 五、ErrorBoundary 错误隔离组件（15:22）
+
+  【新建】
+    src/components/ErrorBoundary.jsx — 包裹主内容区，
+    某个 Tab 运行时报错不会白屏整个应用。
+
+
+
+████████████████████████████████████████████████████████████████
+  2026-07-30
+████████████████████████████████████████████████████████████████
+
+〓 一、拍照识别前置图片编辑器（17:03）
+
+  【需求】
+    拍题时经常背景杂乱或角度歪，直接 OCR 识别准确率低，
+    需要先裁剪选取有效区域或旋转摆正后再识别。
+
+  【新建】
+    src/components/ImageEditor.jsx — Canvas 画布编辑器
+      · 触屏/鼠标拖拽画裁剪框
+      · 旋转90°（左/右两个按钮）
+      · 确认后输出裁剪+旋转后的 Blob，交给 Tesseract OCR
+      · 支持重置裁剪、取消返回重新选图
+
+
 
 ████████████████████████████████████████████████████████████████
   2026-07-31
-████████████████████████████████████████████████████████████████
+████████████████████████████████████████████████────────────────
 
 〓 一、题库扩充（5道 → 60道）
 
@@ -65,57 +150,14 @@
   存储键 my_questions → my_questions_v2，强制重新加载新题库。
 
 
-〓 二、Word 题目批量导入功能
-
-  需求：Flora 有历年真题"解析版"Word 文档，希望一键导入题库。
-
-  新建/改动：
-    parseQuestions.js  — 新建，规则状态机解析器
-    deepseek.js        — 新增 classifyQuestions()（AI 批量章节分类）
-    WordImport.jsx     — 新建，导入 UI
-    SearchTab.jsx      — 加"📥 Word 批量导入"入口
-
-  解析器要点（针对中文解析版格式）：
-    · 题号用全角句点 ．（U+FF0E），非半角
-    · 答案标记【答案】、解析标记【详解】【解析】等，无冒号也支持
-    · 子问题（1）（2）不当新题；小数 0.2/1.2 不误识别为题号
-  AI 分类：无章节的题批量发 DeepSeek，每批25道，失败兜底"待分类"。
-
-
-〓 三、题目图片支持（IndexedDB 存储）
-
-  需求：物理题依赖受力图/电路图/图像，纯文字没价值；
-        但图片 Base64 体积大（一份试卷4+MB），localStorage 装不下。
-  方案：图片存 IndexedDB（容量50MB+），文本用 [[IMG:key]] 占位符引用。
-
-  新建/改动：
-    imageStore.js     — 新建，IndexedDB 图片读写
-    QuestionText.jsx  — 新建，把 [[IMG:key]] 渲染成实际图片
-    WordImport.jsx    — 改用 convertToHtml 抽图 → 存 IndexedDB
-  验证：声音文档16图关联14张，机械运动25图关联24张。
-
-
-〓 四、课后反馈风格学习功能
-
-  需求：AI 生成的反馈有"AI 腔"，希望学习 Flora 自己的写法。
-  方案：粘贴自己写过的范例存 localStorage，生成时注入 Prompt 模仿语气。
-
-  新建/改动：
-    storage.js        — 新增 loadSamples/addSample/deleteSample
-    deepseek.js       — 新增 buildStyleHint()，范例总长1500字截断
-    StyleSamples.jsx  — 新建，可复用范例管理组件
-    FeedbackTab.jsx / WordUpload.jsx — 分别接入反馈范例 / 备课话术范例
-  存储键：feedback_samples（反馈）/ speech_samples（备课话术）。
-
-
-〓 五、拍照搜题优化（AI 分析 + 匹配度排序 + 同类题优先）
+〓 二、拍照搜题优化：AI 分析 + 匹配度排序 + 同类题优先
 
   原有问题：OCR 直接关键词匹配精度差、结果无排序、无题型识别。
 
   改动：
-    deepseek.js  — 新增 analyzeSearchImage()，AI 解读 OCR 返回章节+知识点
-    keywords.js  — 新增 detectQuestionType()；重写 rankQuestions() 打分排序
-    SearchTab.jsx — 拍照流程改为 OCR→AI分析→rankQuestions
+    src/utils/deepseek.js  — 新增 analyzeSearchImage()，AI 解读 OCR 返回章节+知识点
+    src/utils/keywords.js  — 新增 detectQuestionType()；重写 rankQuestions() 打分排序
+    src/components/SearchTab.jsx — 拍照流程改为 OCR→AI分析→rankQuestions
 
   题型识别：选择/填空/判断/实验探究/计算/应用/解答题。
   打分规则：章节全中+10、部分中+5、关键词整词+3、bigram模糊最多+4、
@@ -123,7 +165,7 @@
   UI：每条结果显示 章节/题型/匹配度(高中低) 三个标签。
 
 
-〓 六、修复：Word 导入表格数据乱入
+〓 三、修复：Word 导入表格数据乱入
 
   问题：实验探究题的数据表格单元格（AC段、80、5.0…）被当成单独题目。
   根因：mammoth 把表格每个单元格输出为独立一行。
@@ -136,7 +178,7 @@
   验证：声音20题、机械运动25题（原误识别38题），0幻影题、0无答案题。
 
 
-〓 七、Word 导入支持多文件上传
+〓 四、Word 导入支持多文件上传
 
   改动：WordImport.jsx 重构。
     · 文件选择器加 multiple，可同时选多份 .docx
@@ -146,16 +188,29 @@
     · 进度提示"正在读取 [1/3] 文件名…"
 
 
-〓 八、Word 导入重复题目去重
+〓 五、Word 导入重复题目去重
 
   需求：多份试卷可能有相同题目，导入后题库重复。
   方案：题目指纹 = 去标点空白后前40有效字符，用 Set 快速查重。
 
   改动：
-    storage.js     — 新增 questionFingerprint() / buildFingerprintSet()
-    WordImport.jsx — 确认前两重去重（对比现有题库 + 批次内部互查）
+    src/utils/storage.js   — 新增 questionFingerprint() / buildFingerprintSet()
+    src/components/WordImport.jsx — 确认前两重去重（对比现有题库 + 批次内部互查）
   容错：指纹只取前40字符，轻微格式差异仍识别为同一题。
   UI：预览提示"识别到N道，已跳过X道重复题"。
+
+
+〓 六、建立开发优化日志
+
+  在项目根目录新建 优化日志.txt，回填立项至今全部工作记录。
+  后续每次优化后追加写入，按日期分块，不覆盖已有内容。
+
+
+〓 七、推送代码到 GitHub
+
+  仓库地址：https://github.com/Flora-hug/tutor-app
+  首次推送29个文件，55.81 KiB。
+  后续改完代码用：git add -A → git commit -m "说明" → git push
 
 
 
