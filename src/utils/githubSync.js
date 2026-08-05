@@ -207,18 +207,32 @@ export function collectImageKeys(questions) {
 
 // 完整同步：拉取 → 合并（本地+远程）→ 上传缺失图片+写 bank.json 到同一 commit → 写回本地。
 // 并发安全：同一时刻多次调用会共享同一个进行中的同步。
+// onProgress(stage, info) 可选回调，用于 UI 实时显示阶段文案。
 let _syncInFlight = null
-export async function syncBank() {
+export async function syncBank({ timeoutMs = 0, onProgress } = {}) {
   if (_syncInFlight) return _syncInFlight
   _syncInFlight = (async () => {
     const { repo, pat, enabled } = cfg()
     if (!enabled) throw new Error('未启用同步')
     if (!pat) throw new Error('未填写 GitHub Token')
-    await ensureBranch(repo, pat)
-    const { questions, images } = await commitSyncWithRetry(repo, pat)
-    saveImageMap(images)
-    saveQuestions(questions)
-    return { ok: true, count: questions.length }
+    const run = (async () => {
+      await ensureBranch(repo, pat)
+      const { questions, images } = await commitSyncWithRetry(repo, pat, onProgress)
+      saveImageMap(images)
+      saveQuestions(questions)
+      return { ok: true, count: questions.length }
+    })()
+    if (!timeoutMs || timeoutMs <= 0) return run()
+    // 超时兜底：即便内部卡住也给出明确提示，避免无尽转圈
+    let timer
+    const t = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`同步超时（已超过 ${Math.round(timeoutMs / 1000)}s 未完成），请检查网络后重试`)), timeoutMs)
+    })
+    try {
+      return await Promise.race([run, t])
+    } finally {
+      clearTimeout(timer)
+    }
   })()
   try {
     return await _syncInFlight
@@ -227,12 +241,27 @@ export async function syncBank() {
   }
 }
 
+// 把一组任务按并发上限并行执行（保持输入顺序输出）
+async function parallelLimit(items, limit, fn) {
+  const results = new Array(items.length)
+  let idx = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const i = idx++
+      if (i >= items.length) return
+      results[i] = await fn(items[i], i)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 // 提交，遇分支冲突（别的设备抢先提交）自动重拉重合并再提交；连续最多 4 次。
-async function commitSyncWithRetry(repo, pat) {
+async function commitSyncWithRetry(repo, pat, onProgress) {
   const MAX = 4
   for (let attempt = 0; attempt < MAX; attempt++) {
     try {
-      return await commitSyncOnce(repo, pat)
+      return await commitSyncOnce(repo, pat, onProgress)
     } catch (err) {
       const msg = (err && err.message) || ''
       // 分支被别的同步抢先更新（ref 不是 fast-forward）→ 整体重试
@@ -244,13 +273,14 @@ async function commitSyncWithRetry(repo, pat) {
 }
 
 // 单次提交：把 bank.json 与「本次需要的图片」放进同一个 commit。
-async function commitSyncOnce(repo, pat) {
+async function commitSyncOnce(repo, pat, onProgress) {
+  const report = (stage, info) => { try { onProgress && onProgress(stage, info) } catch { /* ignore */ } }
   const head = await getRef(repo, pat)
   if (!head) {
     await ensureBranch(repo, pat)
     const h = await getRef(repo, pat)
     if (!h) throw new Error('无法获取 data 分支头指针')
-    return commitSyncOnce(repo, pat)
+    return commitSyncOnce(repo, pat, onProgress)
   }
   // 当前头指针对应的 tree（作为 base_tree，保留分支上已有的其他文件）
   const commitRes = await fetch(`${API}/repos/${repo}/git/commits/${head}`, { headers: headers(pat) })
@@ -276,31 +306,42 @@ async function commitSyncOnce(repo, pat) {
     deleted: merged.deleted,
     images,
   }
+  report('bank-blob', { count: merged.questions.length })
   const bankBlob = await createBlob(repo, pat, b64encode(JSON.stringify(record, null, 2)))
 
   // 需要上传的图片：被引用、且本地有、且尚未上传过的
   const uploaded = loadUploadedSet()
-  const treeEntries = [{ path: PATH, mode: '100644', type: 'blob', sha: bankBlob }]
-  const newUploads = []
+  const toUpload = []
   for (const key of referenced) {
     if (uploaded[key] || images[key]) continue // 已在云端（或本次已登记）
     const dataUrl = await getImage(key)
     if (!dataUrl) continue // 本地图片缺失（理论上不会发生），跳过，渲染时会显示缺失
     const ext = dataUrlExt(dataUrl)
     const b64 = dataUrl.split(',')[1]
-    const blobSha = await createBlob(repo, pat, b64)
-    treeEntries.push({ path: `images/${key}.${ext}`, mode: '100644', type: 'blob', sha: blobSha })
-    images[key] = ext
-    newUploads.push(key)
+    toUpload.push({ key, ext, b64 })
+    images[key] = ext // 先登记，这样后续即便上传中断，下次跳过
   }
 
+  report('images-start', { total: toUpload.length })
+  // 并行上传（每批最多 4 张同时），并把每张上传完的 key 立即写回 uploaded 集合
+  // —— 这样下次同步或中途断网都知道哪些已经上去了，不会重传。
+  const treeEntries = [{ path: PATH, mode: '100644', type: 'blob', sha: bankBlob }]
+  let done = 0
+  await parallelLimit(toUpload, 4, async ({ key, ext, b64 }) => {
+    const blobSha = await createBlob(repo, pat, b64)
+    treeEntries.push({ path: `images/${key}.${ext}`, mode: '100644', type: 'blob', sha: blobSha })
+    uploaded[key] = true
+    saveUploadedSet(uploaded)
+    done++
+    report('images-progress', { done, total: toUpload.length })
+  })
+  report('images-done', { done, total: toUpload.length })
+
+  report('commit', {})
   const treeSha = await createTree(repo, pat, baseTree, treeEntries)
   const commitSha = await createCommit(repo, pat, `sync bank ${new Date().toISOString()}`, treeSha, [head])
   await updateRef(repo, pat, commitSha)
-
-  // 记录已上传，避免下次重复上传
-  newUploads.forEach((k) => { uploaded[k] = true })
-  saveUploadedSet(uploaded)
+  report('done', {})
   return { questions: merged.questions, images }
 }
 

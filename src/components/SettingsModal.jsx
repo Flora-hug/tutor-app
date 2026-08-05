@@ -37,9 +37,20 @@ export default function SettingsModal({ onClose }) {
     if (ghPat.trim()) localStorage.setItem('gh_pat', ghPat.trim())
 
     setSyncing(true)
-    setSyncMsg('同步中…')
+    setSyncMsg('准备同步…')
     try {
-      const r = await syncBank()
+      const r = await syncBank({
+        // 单次同步最长 90 秒（大多情况几秒到二三十秒内结束）；超时后会抛错而不是无尽转圈
+        timeoutMs: 90_000,
+        onProgress: (stage, info) => {
+          if (stage === 'bank-blob') setSyncMsg(`上传 bank.json（${info.count} 道题）…`)
+          else if (stage === 'images-start') setSyncMsg(info.total === 0 ? '无需上传图片，提交中…' : `准备上传 ${info.total} 张图片…`)
+          else if (stage === 'images-progress') setSyncMsg(`上传图片 ${info.done}/${info.total}…`)
+          else if (stage === 'images-done') setSyncMsg(info.total ? `图片已上传（${info.done}/${info.total}），正在写入分支…` : '正在写入分支…')
+          else if (stage === 'commit') setSyncMsg('正在写入云端分支…')
+          else if (stage === 'done') setSyncMsg('写入完成…')
+        },
+      })
       localStorage.setItem('gh_last_sync', new Date().toLocaleString())
       setSyncMsg(`同步成功，云端共 ${r.count} 道`)
     } catch (e) {
