@@ -95,7 +95,8 @@ async function pushBank(repo, pat, record, sha) {
     body: JSON.stringify(body),
   })
   if (res.status === 409) {
-    const err = new Error('冲突，正在重试')
+    // 内部错误：仅作信号用，不直接外露给用户；外层 pushWithRetry 会处理
+    const err = new Error('CONFLICT')
     err.code = 409
     throw err
   }
@@ -146,38 +147,52 @@ export function mergeBanks(localQuestions, remoteContent, localDeleted) {
 }
 
 // 完整同步：拉取 → 合并（本地+远程）→ 推送合并结果 → 写回本地。
+// 并发安全：同一时刻多次调用会共享同一个进行中的同步，避免互相把对方挤成 409。
+let _syncInFlight = null
 export async function syncBank() {
-  const { repo, pat, enabled } = cfg()
-  if (!enabled) throw new Error('未启用同步')
-  if (!pat) throw new Error('未填写 GitHub Token')
-  await ensureBranch(repo, pat)
-  const pulled = await pullBank(repo, pat)
-  const local = loadQuestions()
-  const localDeleted = loadDeleted()
-  const merged = mergeBanks(local, pulled.content, localDeleted)
-  const record = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
-  await pushWithRetry(repo, pat, record, pulled.sha)
-  saveQuestions(merged.questions)
-  return { ok: true, count: merged.questions.length }
+  if (_syncInFlight) return _syncInFlight
+  _syncInFlight = (async () => {
+    const { repo, pat, enabled } = cfg()
+    if (!enabled) throw new Error('未启用同步')
+    if (!pat) throw new Error('未填写 GitHub Token')
+    await ensureBranch(repo, pat)
+    const pulled = await pullBank(repo, pat)
+    const local = loadQuestions()
+    const localDeleted = loadDeleted()
+    const merged = mergeBanks(local, pulled.content, localDeleted)
+    const record = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
+    await pushWithRetry(repo, pat, record, pulled.sha)
+    saveQuestions(merged.questions)
+    return { ok: true, count: merged.questions.length }
+  })()
+  try {
+    return await _syncInFlight
+  } finally {
+    _syncInFlight = null
+  }
 }
 
-// 推送，遇 409 冲突自动重拉重合并再推一次
+// 推送，遇 409 冲突自动重拉重合并再推；连续冲突最多 4 次，否则抛清晰错误。
 async function pushWithRetry(repo, pat, record, sha) {
-  try {
-    return await pushBank(repo, pat, record, sha)
-  } catch (err) {
-    if (err.code === 409) {
+  const MAX = 4
+  let curSha = sha
+  let curRecord = record
+  for (let attempt = 0; attempt < MAX; attempt++) {
+    try {
+      return await pushBank(repo, pat, curRecord, curSha)
+    } catch (err) {
+      if (err.code !== 409) throw err
+      // 重新拉取并合并，确保带上别人刚推上来的改动
       const pulled = await pullBank(repo, pat)
       const local = loadQuestions()
       const localDeleted = loadDeleted()
       const merged = mergeBanks(local, pulled.content, localDeleted)
-      const rec = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
-      const newSha = await pushBank(repo, pat, rec, pulled.sha)
+      curRecord = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
+      curSha = pulled.sha
       saveQuestions(merged.questions)
-      return newSha
     }
-    throw err
   }
+  throw new Error(`同步冲突，已重试 ${MAX} 次仍失败，请稍后再试`)
 }
 
 // 仅从云端拉取并合并到本地（不推送），用于启动时快速获取其他设备的更新。
@@ -206,6 +221,8 @@ export function scheduleSync(delay = 1200) {
   if (_syncTimer) clearTimeout(_syncTimer)
   _syncTimer = setTimeout(() => {
     _syncTimer = null
+    // 若已有同步在跑，跳过本次（syncBank 内部并发保护也会合并）
+    if (_syncInFlight) return
     syncBank().catch(() => {
       /* 离线 / Token 失效等静默忽略，下次同步补推 */
     })
