@@ -7,6 +7,7 @@ import {
 } from '../utils/storage.js'
 import { extractKeywords, filterQuestions, rankQuestions, detectQuestionType } from '../utils/keywords.js'
 import { analyzeSearchImage } from '../utils/deepseek.js'
+import { scheduleSync } from '../utils/githubSync.js'
 import WordImport from './WordImport.jsx'
 import QuestionText from './QuestionText.jsx'
 import ImageEditor from './ImageEditor.jsx'
@@ -114,6 +115,7 @@ export default function SearchTab() {
     setShowAdd(false)
     // 若正在展示搜索结果，刷新一下
     if (searched) setResults(filterQuestions(next, keyword))
+    scheduleSync() // 改动后自动推到 GitHub
   }
 
   // 删除题目
@@ -121,6 +123,7 @@ export default function SearchTab() {
     const next = deleteQuestion(questions, id)
     setQuestions(next)
     if (searched) setResults(filterQuestions(next, keyword))
+    scheduleSync() // 删除也会传播到云端
   }
 
   const list = searched ? results : questions
@@ -227,6 +230,7 @@ export default function SearchTab() {
       <WordImport questions={questions} onImport={(next) => {
         setQuestions(next)
         if (searched) setResults(filterQuestions(next, keyword))
+        scheduleSync() // 批量导入后自动推到 GitHub
       }} />
 
       {/* 题目列表 */}

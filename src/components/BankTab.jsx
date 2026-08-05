@@ -14,7 +14,7 @@ import {
   normalizeFieldMap,
   syncSource,
 } from '../utils/dataSourceAdapter.js'
-import { syncBank } from '../utils/githubSync.js'
+import { syncBank, scheduleSync } from '../utils/githubSync.js'
 
 const TYPE_OPTIONS = [
   { key: 'open', label: '开放数据集' },
@@ -143,6 +143,7 @@ export default function BankTab() {
     }
     setSync(null)
     setView('list')
+    scheduleSync() // 数据源批量入库后自动推到 GitHub
   }
 
   function handleDelete(id) {

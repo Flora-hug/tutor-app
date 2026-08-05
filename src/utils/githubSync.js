@@ -195,3 +195,19 @@ export async function pullOnly() {
   saveQuestions(merged.questions)
   return { ok: true, count: merged.questions.length }
 }
+
+// 防抖自动同步：在任何「导入/删除题目」操作之后调用，无需用户再去点同步按钮。
+// 多次连续改动（如一次导入几百道）会合并成一次网络请求；失败静默忽略，
+// 下次打开 App 或手动点同步时仍会补推。
+let _syncTimer = null
+export function scheduleSync(delay = 1200) {
+  if (localStorage.getItem('gh_sync_enabled') !== '1') return
+  if (!localStorage.getItem('gh_pat')) return
+  if (_syncTimer) clearTimeout(_syncTimer)
+  _syncTimer = setTimeout(() => {
+    _syncTimer = null
+    syncBank().catch(() => {
+      /* 离线 / Token 失效等静默忽略，下次同步补推 */
+    })
+  }, delay)
+}
