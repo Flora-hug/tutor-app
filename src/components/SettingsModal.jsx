@@ -30,6 +30,12 @@ export default function SettingsModal({ onClose }) {
   }
 
   const doSync = async () => {
+    // 先把 UI 上的勾选/仓库/Token 写进 localStorage，再 syncBank()，
+    // 避免「UI 勾了但没点保存 → 同步失败：未启用同步」的歧义。
+    localStorage.setItem('gh_sync_enabled', ghEnabled ? '1' : '0')
+    localStorage.setItem('gh_repo', (ghRepo || '').trim() || 'Flora-hug/tutor-app')
+    if (ghPat.trim()) localStorage.setItem('gh_pat', ghPat.trim())
+
     setSyncing(true)
     setSyncMsg('同步中…')
     try {
