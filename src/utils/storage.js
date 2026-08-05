@@ -110,6 +110,7 @@ export function addQuestion(questions, { chapter, text, answer, explanation }) {
       text: (text || '').trim(),
       answer: (answer || '').trim(),
       explanation: (explanation || '').trim(),
+      updatedAt: Date.now(),
     },
   ]
   saveQuestions(next)
@@ -125,6 +126,7 @@ export function addQuestionsBatch(questions, items) {
     text: (it.text || '').trim(),
     answer: (it.answer || '').trim(),
     explanation: (it.explanation || '').trim(),
+    updatedAt: Date.now(),
   }))
   const next = [...questions, ...added]
   saveQuestions(next)
@@ -133,6 +135,8 @@ export function addQuestionsBatch(questions, items) {
 
 // 删除一道题，返回更新后的数组
 export function deleteQuestion(questions, id) {
+  const target = questions.find((q) => q.id === id)
+  if (target) recordDeleted(questionFingerprint(target.text))
   const next = questions.filter((q) => q.id !== id)
   saveQuestions(next)
   return next
@@ -179,6 +183,30 @@ export function deleteSample(key, samples, id) {
   const next = samples.filter((s) => s.id !== id)
   saveSamples(key, next)
   return next
+}
+
+// ===== 跨设备删除追踪 =====
+// 删除一道题时记录其指纹+时间戳，供 GitHub 同步时跨设备传播删除。
+const DELETED_KEY = 'bank_deleted_v1'
+
+export function recordDeleted(fp) {
+  try {
+    const raw = localStorage.getItem(DELETED_KEY)
+    const map = raw ? JSON.parse(raw) : {}
+    map[fp] = Date.now()
+    localStorage.setItem(DELETED_KEY, JSON.stringify(map))
+  } catch (e) {
+    /* 忽略 */
+  }
+}
+
+export function loadDeleted() {
+  try {
+    const raw = localStorage.getItem(DELETED_KEY)
+    return raw ? JSON.parse(raw) : {}
+  } catch (e) {
+    return {}
+  }
 }
 
 // ===== 题目去重指纹 =====

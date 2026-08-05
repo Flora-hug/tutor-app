@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import SearchTab from './components/SearchTab.jsx'
 import WordUpload from './components/WordUpload.jsx'
 import FeedbackTab from './components/FeedbackTab.jsx'
 import BankTab from './components/BankTab.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import SettingsModal from './components/SettingsModal.jsx'
+import { syncBank } from './utils/githubSync.js'
 
 const TABS = [
   { key: 'search', icon: '🔍', label: '搜题' },
@@ -19,6 +20,20 @@ export default function App() {
   const [keyOk, setKeyOk] = useState(
     () => !!localStorage.getItem('deepseek_key') || !!import.meta.env.VITE_DEEPSEEK_KEY,
   )
+
+  // 启动后若启用了云端同步，静默拉取一次（获取其他设备的更新）；失败不影响使用。
+  useEffect(() => {
+    if (localStorage.getItem('gh_sync_enabled') === '1') {
+      syncBank()
+        .then(() => {
+          const t = new Date().toLocaleString()
+          localStorage.setItem('gh_last_sync', t)
+        })
+        .catch(() => {
+          /* 离线或 token 无效时静默忽略 */
+        })
+    }
+  }, [])
 
   return (
     <div className="app-shell">

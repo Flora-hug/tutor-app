@@ -766,3 +766,57 @@ textarea {
   font-size: 13px;
   margin-top: 10px;
 }
+
+/* ── 题库云端同步卡 ── */
+.gh-sync-card {
+  background: #f0f7ff;
+  border: 1px solid #d8e3fb;
+}
+.gh-sync-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.gh-sync-label {
+  font-size: 15px;
+  font-weight: 600;
+  color: #2b2f38;
+}
+.gh-sync-sub {
+  font-size: 12px;
+  color: #5a6473;
+  margin-top: 8px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+/* ── 设置弹窗（多分区） ── */
+.modal-card-wide {
+  max-width: 420px;
+  max-height: 86vh;
+  overflow-y: auto;
+}
+.settings-section {
+  padding: 4px 0 18px;
+  border-bottom: 1px solid #eef1f6;
+  margin-bottom: 16px;
+}
+.settings-section:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+}
+.settings-section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #2b2f38;
+  margin-bottom: 6px;
+}
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+  margin: 10px 0;
+  cursor: pointer;
+}

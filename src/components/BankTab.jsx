@@ -14,6 +14,7 @@ import {
   normalizeFieldMap,
   syncSource,
 } from '../utils/dataSourceAdapter.js'
+import { syncBank } from '../utils/githubSync.js'
 
 const TYPE_OPTIONS = [
   { key: 'open', label: '开放数据集' },
@@ -42,6 +43,24 @@ export default function BankTab() {
   const [sync, setSync] = useState(null)
   const fileInputRef = useRef(null)
   const [fileTarget, setFileTarget] = useState(null) // {mode:'add'} | {mode:'resync', sourceId}
+  const [cloudSyncing, setCloudSyncing] = useState(false)
+  const [cloudMsg, setCloudMsg] = useState(localStorage.getItem('gh_last_sync') ? `上次同步：${localStorage.getItem('gh_last_sync')}` : '')
+  const ghEnabled = localStorage.getItem('gh_sync_enabled') === '1'
+
+  async function doCloudSync() {
+    setCloudSyncing(true)
+    setCloudMsg('同步中…')
+    try {
+      const r = await syncBank()
+      const t = new Date().toLocaleString()
+      localStorage.setItem('gh_last_sync', t)
+      setCloudMsg(`同步成功，云端共 ${r.count} 道（${t}）`)
+    } catch (e) {
+      setCloudMsg('同步失败：' + (e?.message || e))
+    } finally {
+      setCloudSyncing(false)
+    }
+  }
 
   useEffect(() => {
     setSources(loadSources())
@@ -135,6 +154,22 @@ export default function BankTab() {
   function renderList() {
     return (
       <div>
+        {ghEnabled && (
+          <div className="card gh-sync-card">
+            <div className="gh-sync-row">
+              <span className="gh-sync-label">☁ 云端同步</span>
+              <button
+                className="btn btn-primary btn-small"
+                disabled={cloudSyncing}
+                onClick={doCloudSync}
+              >
+                {cloudSyncing ? '同步中…' : '立即同步'}
+              </button>
+            </div>
+            {cloudMsg && <div className="gh-sync-sub">{cloudMsg}</div>}
+          </div>
+        )}
+
         <div className="card">
           <p style={{ fontSize: 13, color: '#5a6473', lineHeight: 1.6 }}>
             把题库扩充建立在合规授权源上：开放数据集、授权 API、你自己的文件，都能一键接入并自动去重。
