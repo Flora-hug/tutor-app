@@ -130,7 +130,9 @@ export function mergeBanks(localQuestions, remoteContent, localDeleted) {
   let nextId = 1
   for (const [fp, { q, updatedAt }] of map) {
     const delTime = deleted[fp] || 0
-    if (updatedAt <= delTime) continue // 已被删除
+    // 只有真正存在删除记录（delTime > 0）且更新时间不晚于删除时间时才视为已删除；
+    // 否则会把没有 updatedAt 的老题（如种子库）误判为已删除，导致 sync 推 0 道。
+    if (delTime > 0 && updatedAt <= delTime) continue
     questions.push({
       id: nextId++,
       chapter: q.chapter || '未分类',
