@@ -1,16 +1,38 @@
 import { useState, useEffect } from 'react'
-import { getImage } from '../utils/imageStore.js'
+import { getImage, loadImageMap, imageCdnUrl } from '../utils/imageStore.js'
 
-// 单张图片：按 key 从 IndexedDB 异步取出 dataUrl 后显示
+// 单张图片：优先从本地 IndexedDB 取（同设备秒开/离线可用）；
+// 本地没有（如手机端从未存过）则回退到 GitHub 的 jsDelivr CDN 地址。
 function DBImage({ imgKey }) {
   const [src, setSrc] = useState('')
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let alive = true
-    getImage(imgKey)
-      .then((url) => { if (alive) url ? setSrc(url) : setFailed(true) })
-      .catch(() => { if (alive) setFailed(true) })
+    let retries = 0
+    const load = () => {
+      if (!alive) return
+      getImage(imgKey)
+        .then((url) => {
+          if (!alive) return
+          if (url) { setSrc(url); return }
+          // 本地无图 → 尝试从 CDN 加载（跨设备同步过来的图片）
+          const ext = loadImageMap()[imgKey]
+          if (!ext) {
+            // 可能同步还没把映射写回本地，最多再试 3 次（约 6 秒）
+            if (retries++ < 3) setTimeout(load, 2000)
+            else if (alive) setFailed(true)
+            return
+          }
+          const cdn = imageCdnUrl(imgKey, ext)
+          const probe = new Image()
+          probe.onload = () => { if (alive) setSrc(cdn) }
+          probe.onerror = () => { if (alive) setFailed(true) }
+          probe.src = cdn
+        })
+        .catch(() => { if (alive) setFailed(true) })
+    }
+    load()
     return () => { alive = false }
   }, [imgKey])
 

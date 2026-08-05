@@ -14,6 +14,14 @@ import {
   loadDeleted,
   questionFingerprint,
 } from './storage.js'
+import {
+  getImage,
+  loadImageMap,
+  saveImageMap,
+  loadUploadedSet,
+  saveUploadedSet,
+  dataUrlExt,
+} from './imageStore.js'
 
 const API = 'https://api.github.com'
 const BRANCH = 'data'
@@ -81,28 +89,58 @@ async function pullBank(repo, pat) {
   return { content: JSON.parse(text), sha: data.sha }
 }
 
-// 推送 bank.json；sha 为空表示新建文件。返回新 sha。
-async function pushBank(repo, pat, record, sha) {
-  const body = {
-    message: `sync bank ${new Date().toISOString()}`,
-    content: b64encode(JSON.stringify(record, null, 2)),
-    branch: BRANCH,
-  }
-  if (sha) body.sha = sha
-  const res = await fetch(`${API}/repos/${repo}/contents/${PATH}`, {
-    method: 'PUT',
+// ===== Git Data API（用于提交图片等大文件，绕过 Contents API 的 1MB 单文件上限）=====
+// 一次同步把 bank.json 和「本次需要上传的图片」放进同一个 commit，避免自分片冲突。
+
+// 读取 data 分支当前头指针的 commit sha（分支不存在返回 null）
+async function getRef(repo, pat) {
+  const res = await fetch(`${API}/repos/${repo}/git/refs/heads/${BRANCH}`, { headers: headers(pat) })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`读取分支失败：${res.status}`)
+  return (await res.json()).object.sha
+}
+
+// 创建一个 blob（文件内容），返回 sha。contentB64 为字节的 base64。
+async function createBlob(repo, pat, contentB64) {
+  const res = await fetch(`${API}/repos/${repo}/git/blobs`, {
+    method: 'POST',
     headers: headers(pat),
-    body: JSON.stringify(body),
+    body: JSON.stringify({ content: contentB64, encoding: 'base64' }),
   })
-  if (res.status === 409) {
-    // 内部错误：仅作信号用，不直接外露给用户；外层 pushWithRetry 会处理
-    const err = new Error('CONFLICT')
-    err.code = 409
-    throw err
-  }
-  if (!res.ok) throw new Error(`推送失败：${res.status}`)
-  const data = await res.json()
-  return data.content.sha
+  if (!res.ok) throw new Error(`上传文件失败：${res.status}`)
+  return (await res.json()).sha
+}
+
+// 基于 baseTree 创建一个新 tree，entries 为要新增/覆盖的文件
+async function createTree(repo, pat, baseTree, entries) {
+  const res = await fetch(`${API}/repos/${repo}/git/trees`, {
+    method: 'POST',
+    headers: headers(pat),
+    body: JSON.stringify({ base_tree: baseTree, tree: entries }),
+  })
+  if (!res.ok) throw new Error(`构建文件树失败：${res.status}`)
+  return (await res.json()).sha
+}
+
+// 创建 commit
+async function createCommit(repo, pat, message, tree, parents) {
+  const res = await fetch(`${API}/repos/${repo}/git/commits`, {
+    method: 'POST',
+    headers: headers(pat),
+    body: JSON.stringify({ message, tree, parents }),
+  })
+  if (!res.ok) throw new Error(`提交失败：${res.status}`)
+  return (await res.json()).sha
+}
+
+// 把分支头指针指向新的 commit sha
+async function updateRef(repo, pat, commitSha) {
+  const res = await fetch(`${API}/repos/${repo}/git/refs/heads/${BRANCH}`, {
+    method: 'PATCH',
+    headers: headers(pat),
+    body: JSON.stringify({ sha: commitSha }),
+  })
+  if (!res.ok) throw new Error(`更新分支失败：${res.status}`)
 }
 
 // 合并两端题库：按指纹合并，updatedAt 后写覆盖；应用 deleted 集合。
@@ -143,11 +181,32 @@ export function mergeBanks(localQuestions, remoteContent, localDeleted) {
       updatedAt,
     })
   }
-  return { questions, deleted }
+
+  // 合并图片映射（key → 扩展名）：远程 + 本地已记录，取并集。
+  // 真正写入 bank.json 的 images 会在提交时只保留「当前题目引用的」key，避免残留。
+  const images = { ...(remote.images || {}) }
+  const localImages = loadImageMap()
+  Object.keys(localImages).forEach((k) => { if (!images[k]) images[k] = localImages[k] })
+
+  return { questions, deleted, images }
 }
 
-// 完整同步：拉取 → 合并（本地+远程）→ 推送合并结果 → 写回本地。
-// 并发安全：同一时刻多次调用会共享同一个进行中的同步，避免互相把对方挤成 409。
+// 收集题目（文本/答案/解析）里引用的所有图片 key（[[IMG:key]]）
+export function collectImageKeys(questions) {
+  const set = new Set()
+  const re = /\[\[IMG:([^\]]+)\]\]/g
+  for (const q of questions || []) {
+    for (const field of [q.text, q.answer, q.explanation]) {
+      if (!field) continue
+      let m
+      while ((m = re.exec(field))) set.add(m[1])
+    }
+  }
+  return [...set]
+}
+
+// 完整同步：拉取 → 合并（本地+远程）→ 上传缺失图片+写 bank.json 到同一 commit → 写回本地。
+// 并发安全：同一时刻多次调用会共享同一个进行中的同步。
 let _syncInFlight = null
 export async function syncBank() {
   if (_syncInFlight) return _syncInFlight
@@ -156,14 +215,10 @@ export async function syncBank() {
     if (!enabled) throw new Error('未启用同步')
     if (!pat) throw new Error('未填写 GitHub Token')
     await ensureBranch(repo, pat)
-    const pulled = await pullBank(repo, pat)
-    const local = loadQuestions()
-    const localDeleted = loadDeleted()
-    const merged = mergeBanks(local, pulled.content, localDeleted)
-    const record = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
-    await pushWithRetry(repo, pat, record, pulled.sha)
-    saveQuestions(merged.questions)
-    return { ok: true, count: merged.questions.length }
+    const { questions, images } = await commitSyncWithRetry(repo, pat)
+    saveImageMap(images)
+    saveQuestions(questions)
+    return { ok: true, count: questions.length }
   })()
   try {
     return await _syncInFlight
@@ -172,43 +227,89 @@ export async function syncBank() {
   }
 }
 
-// 推送，遇 409 冲突自动重拉重合并再推；连续冲突最多 4 次，否则抛清晰错误。
-async function pushWithRetry(repo, pat, record, sha) {
+// 提交，遇分支冲突（别的设备抢先提交）自动重拉重合并再提交；连续最多 4 次。
+async function commitSyncWithRetry(repo, pat) {
   const MAX = 4
-  let curSha = sha
-  let curRecord = record
   for (let attempt = 0; attempt < MAX; attempt++) {
     try {
-      return await pushBank(repo, pat, curRecord, curSha)
+      return await commitSyncOnce(repo, pat)
     } catch (err) {
-      if (err.code !== 409) throw err
-      // 重新拉取并合并，确保带上别人刚推上来的改动
-      const pulled = await pullBank(repo, pat)
-      const local = loadQuestions()
-      const localDeleted = loadDeleted()
-      const merged = mergeBanks(local, pulled.content, localDeleted)
-      curRecord = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
-      curSha = pulled.sha
-      saveQuestions(merged.questions)
+      const msg = (err && err.message) || ''
+      // 分支被别的同步抢先更新（ref 不是 fast-forward）→ 整体重试
+      if (/分支|ref|fast.?forward|409|422|更新分支/.test(msg)) continue
+      throw err
     }
   }
   throw new Error(`同步冲突，已重试 ${MAX} 次仍失败，请稍后再试`)
 }
 
-// 仅从云端拉取并合并到本地（不推送），用于启动时快速获取其他设备的更新。
-export async function pullOnly() {
-  const { repo, pat, enabled } = cfg()
-  if (!enabled || !pat) return { ok: false, skipped: true }
-  await ensureBranch(repo, pat)
+// 单次提交：把 bank.json 与「本次需要的图片」放进同一个 commit。
+async function commitSyncOnce(repo, pat) {
+  const head = await getRef(repo, pat)
+  if (!head) {
+    await ensureBranch(repo, pat)
+    const h = await getRef(repo, pat)
+    if (!h) throw new Error('无法获取 data 分支头指针')
+    return commitSyncOnce(repo, pat)
+  }
+  // 当前头指针对应的 tree（作为 base_tree，保留分支上已有的其他文件）
+  const commitRes = await fetch(`${API}/repos/${repo}/git/commits/${head}`, { headers: headers(pat) })
+  if (!commitRes.ok) throw new Error(`读取提交失败：${commitRes.status}`)
+  const baseTree = (await commitRes.json()).tree.sha
+
+  // 拉取当前 bank.json（文本），与本地合并
   const pulled = await pullBank(repo, pat)
   const local = loadQuestions()
   const localDeleted = loadDeleted()
   const merged = mergeBanks(local, pulled.content, localDeleted)
-  const record = { version: 1, updatedAt: Date.now(), questions: merged.questions, deleted: merged.deleted }
-  // 拉取后也把合并结果推回，保证双向一致（若本地有改动也会一起带上）
-  await pushWithRetry(repo, pat, record, pulled.sha)
-  saveQuestions(merged.questions)
-  return { ok: true, count: merged.questions.length }
+
+  // 只保留「当前题目引用到的」图片进入 images 映射，避免残留
+  const referenced = collectImageKeys(merged.questions)
+  const images = {}
+  referenced.forEach((k) => { if (merged.images[k]) images[k] = merged.images[k] })
+
+  // bank.json 自身的 blob
+  const record = {
+    version: 1,
+    updatedAt: Date.now(),
+    questions: merged.questions,
+    deleted: merged.deleted,
+    images,
+  }
+  const bankBlob = await createBlob(repo, pat, b64encode(JSON.stringify(record, null, 2)))
+
+  // 需要上传的图片：被引用、且本地有、且尚未上传过的
+  const uploaded = loadUploadedSet()
+  const treeEntries = [{ path: PATH, mode: '100644', type: 'blob', sha: bankBlob }]
+  const newUploads = []
+  for (const key of referenced) {
+    if (uploaded[key] || images[key]) continue // 已在云端（或本次已登记）
+    const dataUrl = await getImage(key)
+    if (!dataUrl) continue // 本地图片缺失（理论上不会发生），跳过，渲染时会显示缺失
+    const ext = dataUrlExt(dataUrl)
+    const b64 = dataUrl.split(',')[1]
+    const blobSha = await createBlob(repo, pat, b64)
+    treeEntries.push({ path: `images/${key}.${ext}`, mode: '100644', type: 'blob', sha: blobSha })
+    images[key] = ext
+    newUploads.push(key)
+  }
+
+  const treeSha = await createTree(repo, pat, baseTree, treeEntries)
+  const commitSha = await createCommit(repo, pat, `sync bank ${new Date().toISOString()}`, treeSha, [head])
+  await updateRef(repo, pat, commitSha)
+
+  // 记录已上传，避免下次重复上传
+  newUploads.forEach((k) => { uploaded[k] = true })
+  saveUploadedSet(uploaded)
+  return { questions: merged.questions, images }
+}
+
+// 启动时拉取并合并（同样会补传缺失图片，保证双向一致）。
+export async function pullOnly() {
+  const { repo, pat, enabled } = cfg()
+  if (!enabled || !pat) return { ok: false, skipped: true }
+  const r = await syncBank()
+  return { ok: r.ok, count: r.count }
 }
 
 // 防抖自动同步：在任何「导入/删除题目」操作之后调用，无需用户再去点同步按钮。
