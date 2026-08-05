@@ -2,6 +2,7 @@ import { useState } from 'react'
 import mammoth from 'mammoth/mammoth.browser'
 import { parseQuestionsFromText, htmlToTextWithImageTokens } from '../utils/parseQuestions.js'
 import { classifyQuestions } from '../utils/deepseek.js'
+import { classifyByKeyword } from '../utils/keywords.js'
 import { addQuestionsBatch, buildFingerprintSet, questionFingerprint } from '../utils/storage.js'
 import { putImages } from '../utils/imageStore.js'
 
@@ -17,6 +18,7 @@ export default function WordImport({ questions, onImport }) {
   const [error, setError] = useState('')
   const [fileErrors, setFileErrors] = useState([])
   const [dupCount, setDupCount] = useState(0) // 本次被跳过的重复题数量 // 跳过的文件记录
+  const [kwFallback, setKwFallback] = useState(0) // 关键词兜底归类的题目数
 
   // ─── 单个文件处理（返回 { items, images }）───
   async function processOneFile(file, fileLabel) {
@@ -103,16 +105,25 @@ export default function WordImport({ questions, onImport }) {
     if (needIdx.length > 0) {
       setStatus('classifying')
       const totalBatches = Math.ceil(needIdx.length / 25)
-      setStatusMsg(`共识别 ${allItems.length} 道题，正在 AI 判断章节（${totalBatches} 批）…`)
+      setStatusMsg(`共识别 ${allItems.length} 道题，正在判断章节（${totalBatches} 批）…`)
       try {
         const chapters = await classifyQuestions(needIdx.map(i => ({ text: allItems[i].text })))
         needIdx.forEach((origIdx, j) => { allItems[origIdx].chapter = chapters[j] || '待分类' })
       } catch (err) {
-        setError('AI 分类失败：' + (err?.message || '请检查 API Key 后重试'))
-        setStatus('error')
-        return
+        // AI 分类失败（如未配 Key / 网络异常）不中断导入，降级到关键词兜底
+        needIdx.forEach((origIdx) => { if (!allItems[origIdx].chapter) allItems[origIdx].chapter = '待分类' })
       }
     }
+
+    // 关键词兜底：凡仍为 空 / 待分类 / 未分类 的题目，用本地词表近似归类（无需 API Key）
+    let fallback = 0
+    for (const q of allItems) {
+      if (!q.chapter || q.chapter === '待分类' || q.chapter === '未分类') {
+        const chapter = classifyByKeyword(q.text)
+        if (chapter) { q.chapter = chapter; q.needsClassify = false; fallback++ }
+      }
+    }
+    setKwFallback(fallback)
 
     // 去重：对比现有题库 + 批次内部互查
     const existingFps = buildFingerprintSet(questions)
@@ -160,7 +171,7 @@ export default function WordImport({ questions, onImport }) {
 
   function handleReset() {
     setParsed([]); setPendingImages([]); setImgCount(0)
-    setStatus('idle'); setStatusMsg(''); setError(''); setFileErrors([]); setDupCount(0)
+    setStatus('idle'); setStatusMsg(''); setError(''); setFileErrors([]); setDupCount(0); setKwFallback(0)
   }
 
   const busy = status === 'parsing' || status === 'classifying' || status === 'saving'
@@ -215,7 +226,8 @@ export default function WordImport({ questions, onImport }) {
             <div style={{ marginTop: 12 }}>
               <div className="notice notice-info">
                 识别到 <b>{parsed.length}</b> 道题目{imgCount ? <>、<b>{imgCount}</b> 张图片</> : ''}
-                {dupCount > 0 && <>，已跳过 <b>{dupCount}</b> 道重复题</>}，预览前 {Math.min(MAX_PREVIEW, parsed.length)} 条：
+                {dupCount > 0 && <>，已跳过 <b>{dupCount}</b> 道重复题</>}
+                {kwFallback > 0 && <>，其中 <b>{kwFallback}</b> 道由关键词自动归类</>}，预览前 {Math.min(MAX_PREVIEW, parsed.length)} 条：
               </div>
               {parsed.slice(0, MAX_PREVIEW).map((q, i) => {
                 const imgs = (q.text.match(/\[\[IMG:[^\]]+\]\]/g) || []).length
