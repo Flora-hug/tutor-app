@@ -87,7 +87,16 @@ body {
 }
 
 .tab-btn .tab-icon {
-  font-size: 22px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.tab-btn .tab-icon svg {
+  display: block;
 }
 
 .tab-btn .tab-label {

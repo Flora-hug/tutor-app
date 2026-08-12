@@ -5,13 +5,14 @@ import FeedbackTab from './components/FeedbackTab.jsx'
 import BankTab from './components/BankTab.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import SettingsModal from './components/SettingsModal.jsx'
+import TabIcon from './components/TabIcon.jsx'
 import { syncBank, pullPublic } from './utils/githubSync.js'
 
 const TABS = [
-  { key: 'search', icon: '🔍', label: '搜题' },
-  { key: 'plan', icon: '📄', label: '备课' },
-  { key: 'feedback', icon: '✍️', label: '反馈' },
-  { key: 'bank', icon: '📚', label: '题库' },
+  { key: 'search', icon: 'search', label: '搜题' },
+  { key: 'plan', icon: 'plan', label: '备课' },
+  { key: 'feedback', icon: 'feedback', label: '反馈' },
+  { key: 'bank', icon: 'bank', label: '题库' },
 ]
 
 export default function App() {
@@ -21,14 +22,16 @@ export default function App() {
     () => !!localStorage.getItem('deepseek_key') || !!import.meta.env.VITE_DEEPSEEK_KEY,
   )
 
-  // 启动后静默拉取一次：优先走完全同步（PAT 全功能），否则走公开只读。
+  // 启动后静默拉取一次：
+  // - 后台管理员（配置了 PAT 且启用）→ 全量同步（读+写，导入/删除自动推云端）
+  // - 其他设备/同事/家人 → 默认自动匿名拉取公开题库，无需任何手动操作
   useEffect(() => {
     const hasPat = !!(localStorage.getItem('gh_pat') || '').trim()
     const fullEnabled = localStorage.getItem('gh_sync_enabled') === '1' && hasPat
-    const publicEnabled = localStorage.getItem('gh_public_read') === '1'
+    const publicRead = localStorage.getItem('gh_public_read') !== '0' // 默认开启
     const run = fullEnabled
       ? syncBank()
-      : publicEnabled
+      : publicRead
         ? pullPublic()
         : Promise.resolve()
     run
@@ -72,7 +75,7 @@ export default function App() {
             className={`tab-btn ${active === t.key ? 'active' : ''}`}
             onClick={() => setActive(t.key)}
           >
-            <span className="tab-icon">{t.icon}</span>
+            <span className="tab-icon"><TabIcon name={t.icon} /></span>
             <span className="tab-label">{t.label}</span>
           </button>
         ))}
