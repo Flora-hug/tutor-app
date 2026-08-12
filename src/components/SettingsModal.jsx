@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { syncBank } from '../utils/githubSync.js'
+import { syncBank, pullPublic } from '../utils/githubSync.js'
 
 // 「设置」弹窗：
 // 1) DeepSeek API Key 运行时输入（存本浏览器，不进打包产物）
@@ -9,9 +9,12 @@ export default function SettingsModal({ onClose }) {
   const [ghEnabled, setGhEnabled] = useState(localStorage.getItem('gh_sync_enabled') === '1')
   const [ghRepo, setGhRepo] = useState(localStorage.getItem('gh_repo') || 'Flora-hug/tutor-app')
   const [ghPat, setGhPat] = useState(localStorage.getItem('gh_pat') || '')
+  const [ghPublicRead, setGhPublicRead] = useState(localStorage.getItem('gh_public_read') === '1')
   const [keySaved, setKeySaved] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [pullingPublic, setPullingPublic] = useState(false)
   const [syncMsg, setSyncMsg] = useState('')
+  const [publicMsg, setPublicMsg] = useState('')
 
   const saveKey = () => {
     const v = key.trim()
@@ -23,6 +26,7 @@ export default function SettingsModal({ onClose }) {
 
   const saveGh = () => {
     localStorage.setItem('gh_sync_enabled', ghEnabled ? '1' : '0')
+    localStorage.setItem('gh_public_read', ghPublicRead ? '1' : '0')
     localStorage.setItem('gh_repo', ghRepo.trim())
     if (ghPat.trim()) localStorage.setItem('gh_pat', ghPat.trim())
     setSyncMsg('同步设置已保存')
@@ -57,6 +61,29 @@ export default function SettingsModal({ onClose }) {
       setSyncMsg('同步失败：' + (e?.message || e))
     } finally {
       setSyncing(false)
+    }
+  }
+
+  // 公开只读拉取：匿名 GET，无需 Token。复用上面 ghRepo 字段。
+  const doPullPublic = async () => {
+    localStorage.setItem('gh_public_read', ghPublicRead ? '1' : '0')
+    localStorage.setItem('gh_repo', (ghRepo || '').trim() || 'Flora-hug/tutor-app')
+    setPullingPublic(true)
+    setPublicMsg('正在从云端拉取…')
+    try {
+      const r = await pullPublic()
+      if (r && r.ok) {
+        localStorage.setItem('gh_last_sync', new Date().toLocaleString())
+        setPublicMsg(`拉取成功，本地共 ${r.count} 道`)
+      } else if (r && r.skipped) {
+        setPublicMsg('未启用公开只读同步')
+      } else {
+        setPublicMsg('拉取失败：' + (r?.reason || '未知原因'))
+      }
+    } catch (e) {
+      setPublicMsg('拉取失败：' + (e?.message || e))
+    } finally {
+      setPullingPublic(false)
     }
   }
 
@@ -146,6 +173,38 @@ export default function SettingsModal({ onClose }) {
           </button>
 
           {syncMsg && <div className="modal-ok">{syncMsg}</div>}
+        </div>
+
+        {/* ── 公开只读（无需 Token，让别人也能看到你的题库） ── */}
+        <div className="settings-section">
+          <div className="settings-section-title">公开只读同步（无需 Token）</div>
+          <p className="modal-desc">
+            仓库必须是公开的。只要填仓库名（与上面同一个），无需 GitHub Token，
+            打开 App 时会自动匿名拉取完整题库（含图片 CDN 映射），并与本地合并。
+            <br />
+            <b>只读</b>：你的改动不会推上去，适合同事、家人、第二台设备共享查看。
+          </p>
+
+          <label className="settings-toggle">
+            <input
+              type="checkbox"
+              checked={ghPublicRead}
+              onChange={(e) => setGhPublicRead(e.target.checked)}
+              style={{ width: 18, height: 18, accentColor: 'var(--primary)' }}
+            />
+            <span>启用公开只读同步（共用上面的仓库名）</span>
+          </label>
+
+          <button
+            className="btn btn-outline"
+            style={{ marginTop: 10, width: '100%' }}
+            disabled={!ghPublicRead || pullingPublic}
+            onClick={doPullPublic}
+          >
+            {pullingPublic ? '拉取中…' : '立即拉取云端题库'}
+          </button>
+
+          {publicMsg && <div className="modal-ok">{publicMsg}</div>}
         </div>
       </div>
     </div>

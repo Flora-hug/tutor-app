@@ -33,15 +33,18 @@ function cfg() {
     repo: (localStorage.getItem('gh_repo') || DEFAULT_REPO).trim(),
     pat: (localStorage.getItem('gh_pat') || '').trim(),
     enabled: localStorage.getItem('gh_sync_enabled') === '1',
+    publicRead: localStorage.getItem('gh_public_read') === '1',
   }
 }
 
+// 构造 GitHub API 请求头：pat 为空时省略 Authorization，公开仓库允许匿名 GET。
 function headers(pat) {
-  return {
-    Authorization: `Bearer ${pat}`,
+  const h = {
     Accept: 'application/vnd.github+json',
     'Content-Type': 'application/json',
   }
+  if (pat) h.Authorization = `Bearer ${pat}`
+  return h
 }
 
 // UTF-8 安全的 base64 编解码（GitHub 内容是 UTF-8 字节的 base64）
@@ -351,6 +354,22 @@ export async function pullOnly() {
   if (!enabled || !pat) return { ok: false, skipped: true }
   const r = await syncBank()
   return { ok: r.ok, count: r.count }
+}
+
+// 公开只读拉取：无需 PAT，从公开仓库匿名 GET bank.json，合并到本地，**不写回**。
+// 适用于同事/家人/第二台设备：只要填仓库名就能看到完整题库；改动不会推上去。
+// GitHub 对公开仓库的读操作免认证（每小时 60 次/IP，普通使用足够）。
+export async function pullPublic() {
+  const { repo, publicRead } = cfg()
+  if (!publicRead) return { ok: false, skipped: true }
+  const pulled = await pullBank(repo, '') // pat 留空 → 走匿名 GET
+  if (!pulled.content) return { ok: false, reason: '云端暂无题库（首次需要 Token 同步过一次）' }
+  const local = loadQuestions()
+  const localDeleted = loadDeleted()
+  const merged = mergeBanks(local, pulled.content, localDeleted)
+  saveImageMap(merged.images)
+  saveQuestions(merged.questions)
+  return { ok: true, count: merged.questions.length }
 }
 
 // 防抖自动同步：在任何「导入/删除题目」操作之后调用，无需用户再去点同步按钮。

@@ -5,7 +5,7 @@ import FeedbackTab from './components/FeedbackTab.jsx'
 import BankTab from './components/BankTab.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import SettingsModal from './components/SettingsModal.jsx'
-import { syncBank } from './utils/githubSync.js'
+import { syncBank, pullPublic } from './utils/githubSync.js'
 
 const TABS = [
   { key: 'search', icon: '🔍', label: '搜题' },
@@ -21,18 +21,26 @@ export default function App() {
     () => !!localStorage.getItem('deepseek_key') || !!import.meta.env.VITE_DEEPSEEK_KEY,
   )
 
-  // 启动后若启用了云端同步，静默拉取一次（获取其他设备的更新）；失败不影响使用。
+  // 启动后静默拉取一次：优先走完全同步（PAT 全功能），否则走公开只读。
   useEffect(() => {
-    if (localStorage.getItem('gh_sync_enabled') === '1') {
-      syncBank()
-        .then(() => {
+    const hasPat = !!(localStorage.getItem('gh_pat') || '').trim()
+    const fullEnabled = localStorage.getItem('gh_sync_enabled') === '1' && hasPat
+    const publicEnabled = localStorage.getItem('gh_public_read') === '1'
+    const run = fullEnabled
+      ? syncBank()
+      : publicEnabled
+        ? pullPublic()
+        : Promise.resolve()
+    run
+      .then((r) => {
+        if (r && r.ok) {
           const t = new Date().toLocaleString()
           localStorage.setItem('gh_last_sync', t)
-        })
-        .catch(() => {
-          /* 离线或 token 无效时静默忽略 */
-        })
-    }
+        }
+      })
+      .catch(() => {
+        /* 离线或 token 无效时静默忽略 */
+      })
   }, [])
 
   return (
