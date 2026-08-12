@@ -11,6 +11,7 @@ import { scheduleSync } from '../utils/githubSync.js'
 import WordImport from './WordImport.jsx'
 import QuestionText from './QuestionText.jsx'
 import ImageEditor from './ImageEditor.jsx'
+import Icon from './Icon.jsx'
 
 export default function SearchTab() {
   const [questions, setQuestions] = useState([])
@@ -151,8 +152,9 @@ export default function SearchTab() {
           </button>
         </div>
 
-        <label className="btn btn-outline btn-small" style={{ display: 'inline-block' }}>
-          📷 拍照识别错题
+        <label className="btn btn-outline btn-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="camera" size={14} />
+          拍照识别错题
           <input
             type="file"
             accept="image/*"
@@ -164,10 +166,15 @@ export default function SearchTab() {
         </label>
 
         {ocrBusy && (
-          <div className="notice notice-progress" style={{ marginTop: 10 }}>
-            {ocrStage === 'AI 正在分析知识点'
-              ? '🤖 AI 正在分析知识点…'
-              : `正在识别图片文字… ${ocrProgress}%`}
+          <div className="notice notice-progress" style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+            {ocrStage === 'AI 正在分析知识点' ? (
+              <>
+                <Icon name="bot" size={14} />
+                AI 正在分析知识点…
+              </>
+            ) : (
+              `正在识别图片文字… ${ocrProgress}%`
+            )}
           </div>
         )}
         {matchInfo && !ocrBusy && (
@@ -187,8 +194,9 @@ export default function SearchTab() {
         <button
           className="btn btn-outline btn-small"
           onClick={() => setShowAdd((s) => !s)}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
-          {showAdd ? '收起' : '➕ 添加题目'}
+          {showAdd ? '收起' : <><Icon name="plus" size={14} /> 添加题目</>}
         </button>
 
         {showAdd && (
@@ -251,7 +259,7 @@ export default function SearchTab() {
                 title="删除"
                 onClick={() => handleDelete(q.id)}
               >
-                ✕
+                <Icon name="x" size={12} />
               </button>
               <div className="q-tags">
                 {q.chapter && <span className="q-chapter">{q.chapter}</span>}

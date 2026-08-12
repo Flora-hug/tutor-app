@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { loadSamples, addSample, deleteSample } from '../utils/storage.js'
+import Icon from './Icon.jsx'
 
 /**
  * 可复用的“风格范例”管理组件。
@@ -44,11 +45,13 @@ export default function StyleSamples({ storageKey, title, placeholder, onChange 
         style={{ cursor: 'pointer', marginBottom: open ? 12 : 0, display: 'flex', justifyContent: 'space-between' }}
         onClick={() => setOpen((o) => !o)}
       >
-        <span>
-          🎨 {title}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="palette" size={16} />
+          {title}
           {samples.length > 0 ? (
-            <span style={{ color: '#1a9d55', fontWeight: 'normal', marginLeft: 8, fontSize: 12 }}>
-              ✓ 已设置 {samples.length} 段
+            <span style={{ color: '#1a9d55', fontWeight: 'normal', marginLeft: 8, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <Icon name="check" size={11} />
+              已设置 {samples.length} 段
             </span>
           ) : (
             <span style={{ color: '#8a94a6', fontWeight: 'normal', marginLeft: 8, fontSize: 12 }}>
@@ -68,7 +71,7 @@ export default function StyleSamples({ storageKey, title, placeholder, onChange 
           {samples.map((s, i) => (
             <div className="q-item" key={s.id}>
               <button className="q-delete" title="删除" onClick={() => handleDelete(s.id)}>
-                ✕
+                <Icon name="x" size={12} />
               </button>
               <span className="q-chapter">范例 {i + 1}</span>
               <div className="q-text" style={{ whiteSpace: 'pre-wrap' }}>{s.text}</div>
@@ -82,8 +85,9 @@ export default function StyleSamples({ storageKey, title, placeholder, onChange 
               onChange={(e) => setDraft(e.target.value)}
             />
           </div>
-          <button className="btn btn-primary btn-small" onClick={handleAdd} disabled={!draft.trim()}>
-            ➕ 保存这段范例
+          <button className="btn btn-primary btn-small" onClick={handleAdd} disabled={!draft.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icon name="plus" size={13} />
+            保存这段范例
           </button>
         </div>
       )}

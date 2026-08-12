@@ -6,6 +6,7 @@ import BankTab from './components/BankTab.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import SettingsModal from './components/SettingsModal.jsx'
 import TabIcon from './components/TabIcon.jsx'
+import Icon from './components/Icon.jsx'
 import { syncBank, pullPublic } from './utils/githubSync.js'
 
 const TABS = [
@@ -55,7 +56,7 @@ export default function App() {
           onClick={() => setShowSettings(true)}
           title="API Key 设置"
         >
-          🔑
+          <Icon name="key" size={18} />
         </button>
       </header>
 

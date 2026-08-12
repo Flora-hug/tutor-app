@@ -15,6 +15,7 @@ import {
   syncSource,
 } from '../utils/dataSourceAdapter.js'
 import { syncBank, scheduleSync } from '../utils/githubSync.js'
+import Icon from './Icon.jsx'
 
 const TYPE_OPTIONS = [
   { key: 'open', label: '开放数据集' },
@@ -158,7 +159,10 @@ export default function BankTab() {
         {ghEnabled && (
           <div className="card gh-sync-card">
             <div className="gh-sync-row">
-              <span className="gh-sync-label">☁ 云端同步</span>
+              <span className="gh-sync-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Icon name="cloud" size={14} />
+                云端同步
+              </span>
               <button
                 className="btn btn-primary btn-small"
                 disabled={cloudSyncing}

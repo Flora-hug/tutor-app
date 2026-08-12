@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
+import Icon from './Icon.jsx'
 
 // 把图片旋转 rotation 度绘制到离屏 canvas，返回该 canvas
 function makeRotatedCanvas(img, rotation) {
@@ -128,7 +129,7 @@ export default function ImageEditor({ file, onConfirm, onCancel }) {
       <div className="img-editor-shell">
         <div className="img-editor-header">
           <span>拖拽选取 · 旋转后确认</span>
-          <button className="img-editor-close" onClick={onCancel}>✕</button>
+          <button className="img-editor-close" onClick={onCancel} aria-label="关闭"><Icon name="x" size={16} /></button>
         </div>
 
         <div className="img-editor-toolbar">

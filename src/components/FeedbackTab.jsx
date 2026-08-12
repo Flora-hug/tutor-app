@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { generateFeedback } from '../utils/deepseek.js'
 import StyleSamples from './StyleSamples.jsx'
+import Icon from './Icon.jsx'
 
 export default function FeedbackTab() {
   const [studentName, setStudentName] = useState('')
@@ -49,7 +50,10 @@ export default function FeedbackTab() {
       />
 
       <div className="card">
-        <div className="card-title">✍️ 生成课后反馈</div>
+        <div className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="wand" size={18} />
+          生成课后反馈
+        </div>
 
         <div className="field">
           <label>学生姓名</label>
@@ -110,8 +114,8 @@ export default function FeedbackTab() {
           <div className="ai-card">
             <h4>
               课后反馈
-              <button className="btn btn-outline btn-small" onClick={handleCopy}>
-                {copied ? '已复制✓' : '复制'}
+              <button className="btn btn-outline btn-small" onClick={handleCopy} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {copied ? <><Icon name="check" size={12} /> 已复制</> : '复制'}
               </button>
             </h4>
             <p>{result}</p>

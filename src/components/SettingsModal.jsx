@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { syncBank, pullPublic } from '../utils/githubSync.js'
+import Icon from './Icon.jsx'
 
 // 「设置」弹窗：
 // 1) DeepSeek API Key 运行时输入（存本浏览器，不进打包产物）
@@ -9,7 +10,7 @@ export default function SettingsModal({ onClose }) {
   const [ghEnabled, setGhEnabled] = useState(localStorage.getItem('gh_sync_enabled') === '1')
   const [ghRepo, setGhRepo] = useState(localStorage.getItem('gh_repo') || 'Flora-hug/tutor-app')
   const [ghPat, setGhPat] = useState(localStorage.getItem('gh_pat') || '')
-  const [ghPublicRead, setGhPublicRead] = useState(localStorage.getItem('gh_public_read') === '1')
+  const [ghPublicRead, setGhPublicRead] = useState(localStorage.getItem('gh_public_read') !== '0')
   const [keySaved, setKeySaved] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [pullingPublic, setPullingPublic] = useState(false)
@@ -120,6 +121,29 @@ export default function SettingsModal({ onClose }) {
         {/* ── GitHub 同步 ── */}
         <div className="settings-section">
           <div className="settings-section-title">题库云端同步（GitHub）</div>
+
+          {/* 身份标识：PAT 持有者=后台管理员（可读写）；其他访客=只读自动同步 */}
+          <div
+            className="role-badge"
+            style={{
+              marginBottom: 10,
+              padding: '8px 12px',
+              borderRadius: 10,
+              fontSize: 13,
+              fontWeight: 600,
+              background: ghPat.trim() ? 'rgba(74,108,247,0.12)' : 'rgba(120,130,150,0.12)',
+              color: ghPat.trim() ? 'var(--primary)' : '#6b7280',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            {ghPat.trim() ? <Icon name="shield" size={14} /> : <Icon name="eye" size={14} />}
+            {ghPat.trim()
+              ? '后台管理员（可读写 · 导入/删除自动同步云端）'
+              : '访客（只读 · 打开 App 即自动同步云端题库）'}
+          </div>
+
           <p className="modal-desc">
             把题库存到你的 GitHub 仓库（独立 data 分支），电脑/手机两端自动同步。
             需要你生成一个 Personal Access Token（勾 repo 权限），仅存本浏览器。
@@ -177,12 +201,13 @@ export default function SettingsModal({ onClose }) {
 
         {/* ── 公开只读（无需 Token，让别人也能看到你的题库） ── */}
         <div className="settings-section">
-          <div className="settings-section-title">公开只读同步（无需 Token）</div>
+          <div className="settings-section-title">共享查看（访客自动同步，无需 Token）</div>
           <p className="modal-desc">
-            仓库必须是公开的。只要填仓库名（与上面同一个），无需 GitHub Token，
-            打开 App 时会自动匿名拉取完整题库（含图片 CDN 映射），并与本地合并。
+            仓库必须是公开的。同事/家人/第二台设备<b>无需任何配置</b>：打开 App 就会自动匿名拉取完整题库
+            （含图片 CDN 映射），与本地合并——不用手动点拉取。
             <br />
-            <b>只读</b>：你的改动不会推上去，适合同事、家人、第二台设备共享查看。
+            下方开关默认开启；若想只用本机自带题目，可关掉。带 Token 的后台管理员改动会自动推上来，
+            访客下次打开即看到更新。
           </p>
 
           <label className="settings-toggle">
@@ -192,7 +217,7 @@ export default function SettingsModal({ onClose }) {
               onChange={(e) => setGhPublicRead(e.target.checked)}
               style={{ width: 18, height: 18, accentColor: 'var(--primary)' }}
             />
-            <span>启用公开只读同步（共用上面的仓库名）</span>
+            <span>打开 App 自动拉取云端题库（默认开）</span>
           </label>
 
           <button
@@ -201,7 +226,7 @@ export default function SettingsModal({ onClose }) {
             disabled={!ghPublicRead || pullingPublic}
             onClick={doPullPublic}
           >
-            {pullingPublic ? '拉取中…' : '立即拉取云端题库'}
+            {pullingPublic ? '拉取中…' : '立即刷新云端题库'}
           </button>
 
           {publicMsg && <div className="modal-ok">{publicMsg}</div>}

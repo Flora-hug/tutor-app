@@ -5,6 +5,7 @@ import { classifyQuestions } from '../utils/deepseek.js'
 import { classifyByKeyword } from '../utils/keywords.js'
 import { addQuestionsBatch, buildFingerprintSet, questionFingerprint } from '../utils/storage.js'
 import { putImages } from '../utils/imageStore.js'
+import Icon from './Icon.jsx'
 
 const MAX_PREVIEW = 5
 
@@ -183,7 +184,10 @@ export default function WordImport({ questions, onImport }) {
         style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', marginBottom: open ? 12 : 0 }}
         onClick={() => setOpen(o => !o)}
       >
-        <span>📥 Word 批量导入题目</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="upload" size={16} />
+          Word 批量导入题目
+        </span>
         <span style={{ color: '#8a94a6', fontWeight: 'normal', fontSize: 13 }}>{open ? '收起 ▲' : '展开 ▼'}</span>
       </div>
 
@@ -213,8 +217,9 @@ export default function WordImport({ questions, onImport }) {
 
           {status === 'done' && (
             <div>
-              <div className="notice" style={{ background: '#eafaf1', border: '1px solid #a9dfbf', color: '#1a7a3a', marginTop: 10 }}>
-                ✅ {statusMsg}
+              <div className="notice" style={{ background: '#eafaf1', border: '1px solid #a9dfbf', color: '#1a7a3a', marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Icon name="check-circle" size={14} />
+                {statusMsg}
               </div>
               <button className="btn btn-outline btn-small" style={{ marginTop: 10 }} onClick={handleReset}>
                 再导入一批
@@ -237,7 +242,7 @@ export default function WordImport({ questions, onImport }) {
                     <span className="q-chapter">{q.chapter || '待分类'}</span>
                     <div className="q-text" style={{ fontSize: 13 }}>
                       {plainText.slice(0, 80)}{plainText.length > 80 ? '…' : ''}
-                      {imgs > 0 && <span style={{ color: '#5b7cfa', marginLeft: 6 }}>🖼×{imgs}</span>}
+                      {imgs > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#5b7cfa', marginLeft: 6 }}><Icon name="image" size={12} />×{imgs}</span>}
                     </div>
                     {q.answer && <div className="q-answer"><b>答案：</b>{q.answer.slice(0, 60)}</div>}
                   </div>

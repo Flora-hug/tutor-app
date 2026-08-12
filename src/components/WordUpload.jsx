@@ -2,6 +2,7 @@ import { useState } from 'react'
 import mammoth from 'mammoth/mammoth.browser'
 import { generateLessonPlan } from '../utils/deepseek.js'
 import StyleSamples from './StyleSamples.jsx'
+import Icon from './Icon.jsx'
 
 export default function WordUpload() {
   const [studentName, setStudentName] = useState('')
@@ -85,7 +86,10 @@ export default function WordUpload() {
       />
 
       <div className="card">
-        <div className="card-title">📄 上传资料，AI 帮你备课</div>
+        <div className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="upload" size={18} />
+          上传资料，AI 帮你备课
+        </div>
 
         <div className="field">
           <label>学生姓名</label>
@@ -138,8 +142,8 @@ export default function WordUpload() {
           <div className="ai-card">
             <h4>
               家长话术
-              <button className="btn btn-outline btn-small" onClick={handleCopy}>
-                {copied ? '已复制✓' : '复制'}
+              <button className="btn btn-outline btn-small" onClick={handleCopy} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {copied ? <><Icon name="check" size={12} /> 已复制</> : '复制'}
               </button>
             </h4>
             <p>{result.speech}</p>

@@ -60,9 +60,27 @@ export function htmlToTextWithImageTokens(html) {
   return s
 }
 
+// 识别章节标题行，返回 { kind:'major'|'minor', title } 或 null。
+// major：第X章/第X节（章节级）；minor：十进制大纲 "1.1 函数"（小节级）。
+// 一、/（一）这类通常是题型/小题分隔，不视为章节，返回 null。
+function detectChapter(line) {
+  // 第X章 / 第X节 / 第X篇
+  const m = /^\s*第\s*[一二三四五六七八九十百千0-9]+\s*[章节篇]/.exec(line)
+  if (m) {
+    const rest = line.slice(m[0].length).replace(/^[:：\s]+/, '').trim()
+    return { kind: 'major', title: rest || m[0].trim() }
+  }
+  // 十进制大纲：1.1 函数 / 2.3 三角函数（注意 1. 开头是题号，不匹配）
+  const d = /^\s*([0-9]+\.[0-9]+)\s+(.+?)\s*$/.exec(line)
+  if (d && meaningfulLen(d[2]) > 1) return { kind: 'minor', title: d[2].trim() }
+  return null
+}
+
 /**
  * 把文本解析成题目数组
- * 返回：Array<{ chapter:'', text, answer, explanation, needsClassify:true }>
+ * 返回：Array<{ chapter, text, answer, explanation, needsClassify }>
+ * - 若从文档标题中识别到章节，chapter 直接填上，needsClassify=false（无需 AI）
+ * - 否则 chapter=''、needsClassify=true，交给 AI/关键词兜底分类
  */
 export function parseQuestionsFromText(rawText) {
   // 先折叠表格噪声短行
@@ -71,15 +89,17 @@ export function parseQuestionsFromText(rawText) {
   const out = []
   let cur = null
   let state = 'idle' // idle | q | answer | explain
+  let curChapter = '' // 当前章节上下文（由标题行持续更新）
+  let majorChapter = '' // 最近一次「第X章」级标题，用于拼接小节
 
   function flush() {
     if (cur && cur.text.trim()) {
       out.push({
-        chapter: '',
+        chapter: cur.chapter || '',
         text: cur.text.trim(),
         answer: cur.answer.trim(),
         explanation: cur.explanation.trim(),
-        needsClassify: true,
+        needsClassify: !cur.chapter,
       })
     }
     cur = null
@@ -89,9 +109,18 @@ export function parseQuestionsFromText(rawText) {
     const line = raw.trim()
     if (!line) continue
 
+    // 章节标题优先判断（早于题号/分区）
+    const ch = detectChapter(line)
+    if (ch) {
+      if (ch.kind === 'major') { majorChapter = ch.title; curChapter = ch.title }
+      else { curChapter = majorChapter ? `${majorChapter}·${ch.title}` : ch.title }
+      state = 'idle'
+      continue
+    }
+
     if (RE_Q_START.test(line)) {
       flush()
-      cur = { text: line.replace(RE_Q_START, '').trim(), answer: '', explanation: '' }
+      cur = { chapter: curChapter, text: line.replace(RE_Q_START, '').trim(), answer: '', explanation: '' }
       state = 'q'
       continue
     }
